@@ -1,10 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/nmaupu/pennyvat/cfg"
@@ -61,34 +61,34 @@ func main() {
 		os.Exit(1)
 	}
 
-	// lines := []string{}
-	// for _, item := range items {
-	// 	entry, err := client.GetLedgerEntry(item.LedgerEntry.ID)
-	// 	if err != nil {
-	// 		log.Error().Err(err).Int64("id", item.ID).Msg("An error occurred getting ledger entry")
-	// 		continue
-	// 	}
-	// 	credit, err := strconv.ParseFloat(item.Credit, 64)
-	// 	if err != nil {
-	// 		log.Error().Err(err).Str("credit", item.Credit).Msg("Unable to convert amount to float64")
-	// 		continue
-	// 	}
-	// 	debit, err := strconv.ParseFloat(item.Debit, 64)
-	// 	if err != nil {
-	// 		log.Error().Err(err).Str("credit", item.Debit).Msg("Unable to convert amount to float64")
-	// 		continue
-	// 	}
-	// 	amount := debit
-	// 	if amount == 0.0 {
-	// 		amount = -1 * credit
-	// 	}
-	// 	lines = append(lines, fmt.Sprintf("%0.2f (%s) - %s (%s)", amount, item.LedgerAccount.Number, entry.Label))
-	// }
+	lines := []string{}
+	for _, item := range items {
+		entry, err := client.GetLedgerEntry(item.LedgerEntry.ID)
+		if err != nil {
+			log.Error().Err(err).Int64("id", item.ID).Msg("An error occurred getting ledger entry")
+			continue
+		}
+		credit, err := strconv.ParseFloat(item.Credit, 64)
+		if err != nil {
+			log.Error().Err(err).Str("credit", item.Credit).Msg("Unable to convert amount to float64")
+			continue
+		}
+		debit, err := strconv.ParseFloat(item.Debit, 64)
+		if err != nil {
+			log.Error().Err(err).Str("credit", item.Debit).Msg("Unable to convert amount to float64")
+			continue
+		}
+		amount := debit
+		if amount == 0.0 {
+			amount = -1 * credit
+		}
+		lines = append(lines, fmt.Sprintf("%0.2f (%s) - %s", amount, item.LedgerAccount.Number, entry.Label))
+	}
 
-	// for _, line := range lines {
-	// 	fmt.Println(line)
-	// }
+	for _, line := range lines {
+		fmt.Println(line)
+	}
 
-	b, _ := json.Marshal(items)
-	fmt.Println(string(b))
+	// b, _ := json.Marshal(items)
+	// fmt.Println(string(b))
 }

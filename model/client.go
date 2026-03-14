@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/samber/lo"
 )
 
 type Client struct {
@@ -150,20 +151,25 @@ func (c *Client) ListLedgerAccountsPage(filter []FilterEntry, cursor string) (*L
 func (c *Client) ListLedgerEntryLines(year, month int, includeAccounts []LedgerAccount) ([]LedgerEntryLine, error) {
 	firstDayOfMonth := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
 	lastDayOfMonth := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
-	accountsIDs := []int64{}
+	accounts := []string{}
 	for _, acc := range includeAccounts {
-		accountsIDs = append(accountsIDs, acc.ID)
-	}
-	accountsIDsJSON, err := json.Marshal(accountsIDs)
-	if err != nil {
-		return nil, err
+		accounts = append(accounts, acc.Number)
 	}
 
 	filter := []FilterEntry{
 		{Field: "date", Operator: "gteq", Value: firstDayOfMonth.Format("2006-01-02")},
 		{Field: "date", Operator: "lteq", Value: lastDayOfMonth.Format("2006-01-02")},
-		{Field: "ledger_account_id", Operator: "in", Value: string(accountsIDsJSON)},
 	}
+
+	// This filter is limited so we prefer filtering in code directly
+	// if len(accountsIDs) > 0 {
+	// 	filter = append(filter, FilterEntry{Field: "ledger_account_id", Operator: "in", Value: string(accountsIDsJSON)})
+	// }
+
+	c.Logger.Debug().
+		Int("num_accounts", len(accounts)).
+		Strs("account_number", accounts).
+		Msg("accounts filtered")
 
 	listFunc := func(f []FilterEntry, cur string) (*LedgerEntryLinesResponse, error) {
 		return c.ListLedgerEntryLinesPage(f, cur)
@@ -179,7 +185,10 @@ func (c *Client) ListLedgerEntryLines(year, month int, includeAccounts []LedgerA
 		entryLines = append(entryLines, it.Items()...)
 	}
 
-	return entryLines, nil
+	// Filter out included accounts
+	return lo.Filter(entryLines, func(item LedgerEntryLine, index int) bool {
+		return lo.Contains(accounts, item.LedgerAccount.Number)
+	}), nil
 }
 
 func (c *Client) ListLedgerAccountsByPrefix(prefix string) ([]LedgerAccount, error) {
