@@ -31,6 +31,6 @@ go.work.sum
 # .idea/
 # .vscode/
 
-./pennyvat
+pennyvat
 bin/*
 config.yaml
