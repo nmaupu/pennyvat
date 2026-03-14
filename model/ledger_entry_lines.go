@@ -1,15 +1,31 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/samber/lo"
+)
+
+var _ PennylaneResponder[LedgerEntryLine] = (*LedgerEntryLinesResponse)(nil)
 
 type LedgerEntryLinesResponse struct {
-	TotalPages  int               `json:"total_pages"`
-	CurrentPage int               `json:"current_page"`
-	PerPage     int               `json:"per_page"`
-	TotalItems  int               `json:"total_items"`
-	Items       []LedgerEntryLine `json:"items"`
-	HasMore     *bool             `json:"has_more"`
-	NextCursor  *string           `json:"next_cursor"`
+	PennylaneResponse[LedgerEntryLine]
+	TotalPages  int `json:"total_pages"`
+	CurrentPage int `json:"current_page"`
+	PerPage     int `json:"per_page"`
+	TotalItems  int `json:"total_items"`
+}
+
+func (l *LedgerEntryLinesResponse) GetItems() []LedgerEntryLine {
+	return l.Items
+}
+
+func (l *LedgerEntryLinesResponse) GetHasMore() bool {
+	return lo.FromPtr(l.HasMore)
+}
+
+func (l *LedgerEntryLinesResponse) GetNextCursor() string {
+	return lo.FromPtr(l.NextCursor)
 }
 
 type LedgerEntryLine struct {
