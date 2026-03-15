@@ -34,10 +34,13 @@ func Load(configPath string) (*PennyvatConfig, error) {
 	v.SetConfigType("yaml")
 
 	if configPath != "" {
-		v.AddConfigPath(configPath)
+		v.SetConfigFile(configPath)
+	} else {
+		v.SetConfigName("config")
+		v.SetConfigType("yaml")
+		v.AddConfigPath(".")
+		v.AddConfigPath("./config")
 	}
-	v.AddConfigPath(".")
-	v.AddConfigPath("./config")
 
 	// Defaults
 	v.SetDefault("pennylane.api_url", PennylaneAPIURLDefault)
