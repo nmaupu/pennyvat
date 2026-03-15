@@ -117,6 +117,7 @@ func (c *client) doWithRateLimit(ctx context.Context, doRequest func() (*http.Re
 			return 0, nil, ctx.Err()
 		case <-time.After(time.Duration(retryAfter) * time.Second):
 		}
+		c.mu.Unlock()
 	}
 }
 
