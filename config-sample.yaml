@@ -2,7 +2,7 @@ pennylane:
   api_url: https://app.pennylane.com/api/external/v2
   api_key: abcd
 
-vat_accounts_number_prefix:
-  deductible_abs: "44566"
-  deductible_immo: "44562"
-  collected: "4457"
+vat_account_number_prefixes:
+  - 44566 # deductible ABS
+  - 44562 # deductible immo
+  - 4457  # collected
