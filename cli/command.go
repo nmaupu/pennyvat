@@ -78,16 +78,10 @@ func runVat(cmd *cobra.Command, args []string) error {
 	year, _ := cmd.Flags().GetInt("year")
 	month, _ := cmd.Flags().GetInt("month")
 
-	log.Debug().Interface("config", appConfig).Send()
+	log.Trace().Interface("config", appConfig).Send()
 
 	clients := api.NewClients(appConfig, &log.Logger)
-
-	svc := &vat.Service{
-		Accounts:   clients.GetLedgerAccountsClient(),
-		EntryLines: clients.GetLedgerEntryLinesClient(),
-		Entries:    clients.GetLedgerEntryClient(),
-		Logger:     &log.Logger,
-	}
+	svc := vat.Newservice(clients, &log.Logger)
 
 	ctx := context.Background()
 	lines, err := svc.ComputeVAT(ctx, year, month, appConfig.VATAccountNumberPrefixes)

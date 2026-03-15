@@ -17,6 +17,14 @@ import (
 	"github.com/rs/zerolog"
 )
 
+var _ Clients = (*clients)(nil)
+
+type Clients interface {
+	GetLedgerAccountsClient() LedgerAccountsClient
+	GetLedgerEntryLinesClient() LedgerEntryLinesClient
+	GetLedgerEntryClient() LedgerEntryClient
+}
+
 type client struct {
 	baseURL        string
 	apiKey         string
@@ -26,16 +34,7 @@ type client struct {
 	rateLimitUntil time.Time
 }
 
-func newClient(config *cfg.PennyvatConfig, logger *zerolog.Logger) *client {
-	return &client{
-		baseURL:    config.Pennylane.APIURL,
-		apiKey:     config.Pennylane.APIKey,
-		httpClient: http.DefaultClient,
-		logger:     logger,
-	}
-}
-
-type Clients struct {
+type clients struct {
 	c *client
 
 	accounts     LedgerAccountsClient
@@ -48,25 +47,32 @@ type Clients struct {
 	entriesOnce sync.Once
 }
 
-func NewClients(config *cfg.PennyvatConfig, logger *zerolog.Logger) *Clients {
-	return &Clients{c: newClient(config, logger)}
+func NewClients(config *cfg.PennyvatConfig, logger *zerolog.Logger) Clients {
+	return &clients{
+		c: &client{
+			baseURL:    config.Pennylane.APIURL,
+			apiKey:     config.Pennylane.APIKey,
+			httpClient: http.DefaultClient,
+			logger:     logger,
+		},
+	}
 }
 
-func (cl *Clients) GetLedgerAccountsClient() LedgerAccountsClient {
+func (cl *clients) GetLedgerAccountsClient() LedgerAccountsClient {
 	cl.accountsOnce.Do(func() {
 		cl.accounts = &ledgerAccountsClient{cl.c}
 	})
 	return cl.accounts
 }
 
-func (cl *Clients) GetLedgerEntryLinesClient() LedgerEntryLinesClient {
+func (cl *clients) GetLedgerEntryLinesClient() LedgerEntryLinesClient {
 	cl.entryLinesOnce.Do(func() {
 		cl.entryLines = &ledgerEntryLinesClient{cl.c}
 	})
 	return cl.entryLines
 }
 
-func (cl *Clients) GetLedgerEntryClient() LedgerEntryClient {
+func (cl *clients) GetLedgerEntryClient() LedgerEntryClient {
 	cl.entriesOnce.Do(func() {
 		cl.entries = &ledgerEntryClient{cl.c}
 	})
