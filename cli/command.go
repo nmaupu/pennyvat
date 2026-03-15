@@ -102,14 +102,9 @@ func runVat(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	accounts := []model.LedgerAccount{}
-	for _, prefix := range []string{
-		config.VATAccountsNumberPrefix.Collected,
-		config.VATAccountsNumberPrefix.DeductibleABS,
-		config.VATAccountsNumberPrefix.DeductibleImmo,
-		"70",
-	} {
-		results, err := accountsClient.ListLedgerAccountsByPrefix(ctx, prefix)
-		if err != nil {
+	for _, prefix := range config.VATAccountNumberPrefixes {
+		results, e := accountsClient.ListLedgerAccountsByPrefix(ctx, prefix)
+		if e != nil {
 			return fmt.Errorf("listing accounts by prefix %q: %w", prefix, err)
 		}
 		log.Debug().
@@ -167,4 +162,3 @@ func runVat(cmd *cobra.Command, args []string) error {
 func Execute() error {
 	return RootCmd.Execute()
 }
-
