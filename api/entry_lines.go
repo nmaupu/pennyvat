@@ -47,7 +47,7 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 
 	listFunc := func(f []model.FilterEntry, cursor string) (*model.LedgerEntryLinesResponse, error) {
 		response := &model.LedgerEntryLinesResponse{}
-		err := l.client.ListPage(ctx, LedgerEntryLinesEndpoint, filter, cursor, response)
+		err := l.client.listPage(ctx, LedgerEntryLinesEndpoint, filter, cursor, response)
 		return response, err
 	}
 

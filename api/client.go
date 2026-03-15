@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"strconv"
 
 	"github.com/nmaupu/pennyvat/cfg"
 	"github.com/nmaupu/pennyvat/model"
@@ -33,7 +35,7 @@ func NewClient(config *cfg.PennyvatConfig, logger *zerolog.Logger) *client {
 	}
 }
 
-func (c *client) NewRequestWithContext(ctx context.Context, method, endpoint string, body io.Reader, filter []model.FilterEntry, extraQuery map[string]string) (*http.Request, error) {
+func (c *client) newRequestWithContext(ctx context.Context, method, endpoint string, body io.Reader, filter []model.FilterEntry, extraQuery map[string]string) (*http.Request, error) {
 	var filterBytes []byte
 	var err error
 	if filter != nil {
@@ -67,16 +69,48 @@ func (c *client) NewRequestWithContext(ctx context.Context, method, endpoint str
 	return req, nil
 }
 
-func (c *client) ListPage(ctx context.Context, endpoint string, filter []model.FilterEntry, cursor string, response any) error {
+func (c *client) listPage(ctx context.Context, endpoint string, filter []model.FilterEntry, cursor string, response any) error {
 	extraQuery := make(map[string]string)
 	if cursor != "" {
 		extraQuery["cursor"] = cursor
 	}
 
-	req, err := c.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil, filter, extraQuery)
+	req, err := c.newRequestWithContext(ctx, http.MethodGet, endpoint, nil, filter, extraQuery)
 	if err != nil {
 		return err
 	}
+
+	resp, err := c.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("pennylane returned status %d: %s", resp.StatusCode, string(body))
+	}
+
+	return json.Unmarshal(body, response)
+}
+
+func (c *client) get(ctx context.Context, endpoint string, id int64, response any) error {
+	req, err := c.newRequestWithContext(ctx,
+		http.MethodGet,
+		filepath.Join(endpoint, strconv.FormatInt(id, 10)),
+		nil, nil, nil)
+	if err != nil {
+		return err
+	}
+
+	c.Logger.Trace().
+		Str("url", req.URL.String()).
+		Str("query", req.URL.RawQuery).
+		Msg("Getting id")
 
 	resp, err := c.Client.Do(req)
 	if err != nil {
