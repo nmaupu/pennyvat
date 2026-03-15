@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/nmaupu/pennyvat/cfg"
 	"github.com/nmaupu/pennyvat/model"
@@ -16,10 +18,12 @@ import (
 )
 
 type client struct {
-	BaseURL string
-	APIKey  string
-	Client  *http.Client
-	Logger  *zerolog.Logger
+	BaseURL       string
+	APIKey        string
+	Client        *http.Client
+	Logger        *zerolog.Logger
+	mu            sync.Mutex
+	rateLimitUntil time.Time
 }
 
 func NewClient(config *cfg.PennyvatConfig, logger *zerolog.Logger) *client {
@@ -69,62 +73,117 @@ func (c *client) newRequestWithContext(ctx context.Context, method, endpoint str
 	return req, nil
 }
 
+// doWithRateLimit runs one HTTP round-trip via doRequest. On 429 it waits for
+// Retry-After then retries the same request. All calls are serialized so no
+// other request runs until the current one (and its retries) complete.
+func (c *client) doWithRateLimit(ctx context.Context, doRequest func() (*http.Response, []byte, error)) (statusCode int, body []byte, err error) {
+	for {
+		c.mu.Lock()
+		now := time.Now()
+		if now.Before(c.rateLimitUntil) {
+			wait := time.Until(c.rateLimitUntil)
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return 0, nil, ctx.Err()
+			case <-time.After(wait):
+			}
+			continue
+		}
+		resp, body, err := doRequest()
+		if err != nil {
+			c.mu.Unlock()
+			return 0, nil, err
+		}
+		if resp.StatusCode != 429 {
+			c.mu.Unlock()
+			return resp.StatusCode, body, nil
+		}
+		retryAfter := 2
+		if s := resp.Header.Get("Retry-After"); s != "" {
+			if n, parseErr := strconv.Atoi(s); parseErr == nil && n > 0 {
+				retryAfter = n
+			}
+		}
+		c.rateLimitUntil = time.Now().Add(time.Duration(retryAfter) * time.Second)
+		c.Logger.Info().
+			Int("retry_after_seconds", retryAfter).
+			Time("retry_at", c.rateLimitUntil).
+			Msg("Rate limited by Pennylane API (429), waiting before retry")
+		// Hold lock during sleep so no other request runs until we retry
+		select {
+		case <-ctx.Done():
+			c.mu.Unlock()
+			return 0, nil, ctx.Err()
+		case <-time.After(time.Duration(retryAfter) * time.Second):
+		}
+	}
+}
+
 func (c *client) listPage(ctx context.Context, endpoint string, filter []model.FilterEntry, cursor string, response any) error {
 	extraQuery := make(map[string]string)
 	if cursor != "" {
 		extraQuery["cursor"] = cursor
 	}
 
-	req, err := c.newRequestWithContext(ctx, http.MethodGet, endpoint, nil, filter, extraQuery)
+	statusCode, body, err := c.doWithRateLimit(ctx, func() (*http.Response, []byte, error) {
+		req, err := c.newRequestWithContext(ctx, http.MethodGet, endpoint, nil, filter, extraQuery)
+		if err != nil {
+			return nil, nil, err
+		}
+		resp, err := c.Client.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, nil, err
+		}
+		return resp, body, nil
+	})
 	if err != nil {
 		return err
 	}
 
-	resp, err := c.Client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("pennylane returned status %d: %s", resp.StatusCode, string(body))
+	if statusCode < 200 || statusCode >= 300 {
+		return fmt.Errorf("pennylane returned status %d: %s", statusCode, string(body))
 	}
 
 	return json.Unmarshal(body, response)
 }
 
 func (c *client) get(ctx context.Context, endpoint string, id int64, response any) error {
-	req, err := c.newRequestWithContext(ctx,
-		http.MethodGet,
-		filepath.Join(endpoint, strconv.FormatInt(id, 10)),
-		nil, nil, nil)
-	if err != nil {
-		return err
-	}
-
 	c.Logger.Trace().
-		Str("url", req.URL.String()).
-		Str("query", req.URL.RawQuery).
+		Str("endpoint", endpoint).
+		Int64("id", id).
 		Msg("Getting id")
 
-	resp, err := c.Client.Do(req)
+	statusCode, body, err := c.doWithRateLimit(ctx, func() (*http.Response, []byte, error) {
+		req, err := c.newRequestWithContext(ctx,
+			http.MethodGet,
+			filepath.Join(endpoint, strconv.FormatInt(id, 10)),
+			nil, nil, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		resp, err := c.Client.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, nil, err
+		}
+		return resp, body, nil
+	})
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("pennylane returned status %d: %s", resp.StatusCode, string(body))
+	if statusCode < 200 || statusCode >= 300 {
+		return fmt.Errorf("pennylane returned status %d: %s", statusCode, string(body))
 	}
 
 	return json.Unmarshal(body, response)
