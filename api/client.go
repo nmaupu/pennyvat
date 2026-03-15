@@ -18,25 +18,59 @@ import (
 )
 
 type client struct {
-	BaseURL       string
-	APIKey        string
-	Client        *http.Client
-	Logger        *zerolog.Logger
-	mu            sync.Mutex
+	baseURL        string
+	apiKey         string
+	httpClient     *http.Client
+	logger         *zerolog.Logger
+	mu             sync.Mutex
 	rateLimitUntil time.Time
 }
 
-func NewClient(config *cfg.PennyvatConfig, logger *zerolog.Logger) *client {
-	if config == nil {
-		return nil
-	}
-
+func newClient(config *cfg.PennyvatConfig, logger *zerolog.Logger) *client {
 	return &client{
-		BaseURL: config.Pennylane.APIURL,
-		APIKey:  config.Pennylane.APIKey,
-		Client:  http.DefaultClient,
-		Logger:  logger,
+		baseURL:    config.Pennylane.APIURL,
+		apiKey:     config.Pennylane.APIKey,
+		httpClient: http.DefaultClient,
+		logger:     logger,
 	}
+}
+
+type Clients struct {
+	c *client
+
+	accounts     LedgerAccountsClient
+	accountsOnce sync.Once
+
+	entryLines     LedgerEntryLinesClient
+	entryLinesOnce sync.Once
+
+	entries     LedgerEntryClient
+	entriesOnce sync.Once
+}
+
+func NewClients(config *cfg.PennyvatConfig, logger *zerolog.Logger) *Clients {
+	return &Clients{c: newClient(config, logger)}
+}
+
+func (cl *Clients) GetLedgerAccountsClient() LedgerAccountsClient {
+	cl.accountsOnce.Do(func() {
+		cl.accounts = &ledgerAccountsClient{cl.c}
+	})
+	return cl.accounts
+}
+
+func (cl *Clients) GetLedgerEntryLinesClient() LedgerEntryLinesClient {
+	cl.entryLinesOnce.Do(func() {
+		cl.entryLines = &ledgerEntryLinesClient{cl.c}
+	})
+	return cl.entryLines
+}
+
+func (cl *Clients) GetLedgerEntryClient() LedgerEntryClient {
+	cl.entriesOnce.Do(func() {
+		cl.entries = &ledgerEntryClient{cl.c}
+	})
+	return cl.entries
 }
 
 func (c *client) newRequestWithContext(ctx context.Context, method, endpoint string, body io.Reader, filter []model.FilterEntry, extraQuery map[string]string) (*http.Request, error) {
@@ -49,7 +83,7 @@ func (c *client) newRequestWithContext(ctx context.Context, method, endpoint str
 		}
 	}
 
-	u, err := url.Parse(c.BaseURL + endpoint)
+	u, err := url.Parse(c.baseURL + endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +102,7 @@ func (c *client) newRequestWithContext(ctx context.Context, method, endpoint str
 		return nil, err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
 	return req, nil
 }
@@ -118,7 +152,7 @@ func (c *client) execRequest(doRequest func() (*http.Response, []byte, error)) (
 	}
 	d := time.Duration(retrySeconds) * time.Second
 	c.rateLimitUntil = time.Now().Add(d)
-	c.Logger.Info().
+	c.logger.Info().
 		Int("retry_after_seconds", retrySeconds).
 		Time("retry_at", c.rateLimitUntil).
 		Msg("Rate limited by Pennylane API (429), waiting before retry")
@@ -137,7 +171,7 @@ func (c *client) listPage(ctx context.Context, endpoint string, filter []model.F
 		if err != nil {
 			return nil, nil, err
 		}
-		resp, err := c.Client.Do(req)
+		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -160,7 +194,7 @@ func (c *client) listPage(ctx context.Context, endpoint string, filter []model.F
 }
 
 func (c *client) get(ctx context.Context, endpoint string, id int64, response any) error {
-	c.Logger.Trace().
+	c.logger.Trace().
 		Str("endpoint", endpoint).
 		Int64("id", id).
 		Msg("Getting id")
@@ -173,7 +207,7 @@ func (c *client) get(ctx context.Context, endpoint string, id int64, response an
 		if err != nil {
 			return nil, nil, err
 		}
-		resp, err := c.Client.Do(req)
+		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			return nil, nil, err
 		}

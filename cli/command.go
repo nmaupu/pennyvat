@@ -4,12 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"time"
 
 	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/cfg"
-	"github.com/nmaupu/pennyvat/model"
+	"github.com/nmaupu/pennyvat/vat"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
@@ -91,64 +90,19 @@ func runVat(cmd *cobra.Command, args []string) error {
 
 	log.Debug().Interface("config", config).Send()
 
-	client := api.NewClient(config, &log.Logger)
-	if client == nil {
-		return fmt.Errorf("failed to create API client")
+	clients := api.NewClients(config, &log.Logger)
+
+	svc := &vat.Service{
+		Accounts:   clients.GetLedgerAccountsClient(),
+		EntryLines: clients.GetLedgerEntryLinesClient(),
+		Entries:    clients.GetLedgerEntryClient(),
+		Logger:     &log.Logger,
 	}
 
-	accountsClient := client.NewLedgerAccountsClient()
-	entryLinesClient := client.NewLedgerEntryLinesClient()
-	entryClient := client.NewLedgerEntryClient()
 	ctx := context.Background()
-
-	accounts := []model.LedgerAccount{}
-	for _, prefix := range config.VATAccountNumberPrefixes {
-		results, e := accountsClient.ListLedgerAccountsByPrefix(ctx, prefix)
-		if e != nil {
-			return fmt.Errorf("listing accounts by prefix %q: %w", prefix, err)
-		}
-		log.Debug().
-			Int("number", len(results)).
-			Str("prefix", prefix).
-			Msg("Got account info")
-		accounts = append(accounts, results...)
-	}
-
-	for _, acc := range accounts {
-		log.Debug().
-			Str("number", acc.Number).
-			Int64("id", acc.ID).
-			Str("name", acc.Label).
-			Msg("Account")
-	}
-
-	items, err := entryLinesClient.ListLedgerEntryLines(ctx, year, month, accounts)
+	lines, err := svc.ComputeVAT(ctx, year, month, config.VATAccountNumberPrefixes)
 	if err != nil {
-		return fmt.Errorf("listing ledger entry lines: %w", err)
-	}
-
-	lines := []string{}
-	for _, item := range items {
-		entry, err := entryClient.Get(ctx, item.LedgerEntry.ID)
-		if err != nil {
-			log.Error().Err(err).Int64("id", item.ID).Msg("An error occurred getting ledger entry")
-			continue
-		}
-		credit, err := strconv.ParseFloat(item.Credit, 64)
-		if err != nil {
-			log.Error().Err(err).Str("credit", item.Credit).Msg("Unable to convert amount to float64")
-			continue
-		}
-		debit, err := strconv.ParseFloat(item.Debit, 64)
-		if err != nil {
-			log.Error().Err(err).Str("debit", item.Debit).Msg("Unable to convert amount to float64")
-			continue
-		}
-		amount := debit
-		if amount == 0.0 {
-			amount = -1 * credit
-		}
-		lines = append(lines, fmt.Sprintf("%0.2f (%s) - %s", amount, item.LedgerAccount.Number, entry.Label))
+		return err
 	}
 
 	for _, line := range lines {

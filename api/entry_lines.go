@@ -9,17 +9,15 @@ import (
 )
 
 const (
-	LedgerEntryLinesEndpoint = "/ledger_entry_lines"
+	ledgerEntryLinesEndpoint = "/ledger_entry_lines"
 )
+
+type LedgerEntryLinesClient interface {
+	ListLedgerEntryLines(ctx context.Context, year, month int, includeAccounts []model.LedgerAccount) ([]model.LedgerEntryLine, error)
+}
 
 type ledgerEntryLinesClient struct {
 	*client
-}
-
-func (c *client) NewLedgerEntryLinesClient() *ledgerEntryLinesClient {
-	return &ledgerEntryLinesClient{
-		client: c,
-	}
 }
 
 func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year, month int, includeAccounts []model.LedgerAccount) ([]model.LedgerEntryLine, error) {
@@ -40,21 +38,21 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 	// 	filter = append(filter, FilterEntry{Field: "ledger_account_id", Operator: "in", Value: string(accountsIDsJSON)})
 	// }
 
-	l.client.Logger.Debug().
+	l.logger.Debug().
 		Int("num_accounts", len(accounts)).
 		Strs("account_number", accounts).
 		Msg("accounts filtered")
 
 	listFunc := func(f []model.FilterEntry, cursor string) (*model.LedgerEntryLinesResponse, error) {
 		response := &model.LedgerEntryLinesResponse{}
-		err := l.client.listPage(ctx, LedgerEntryLinesEndpoint, filter, cursor, response)
+		err := l.listPage(ctx, ledgerEntryLinesEndpoint, filter, cursor, response)
 		return response, err
 	}
 
 	entryLines := []model.LedgerEntryLine{}
 	it := NewIterator(l.client, filter, listFunc)
 	for it.Next() {
-		l.client.Logger.Trace().
+		l.logger.Trace().
 			Str("func", "ListLedgerEntryLines").
 			Msg("it.Next() is called")
 		if it.Err() != nil {
