@@ -1,12 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"strconv"
 	"time"
 
+	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/cfg"
 	"github.com/nmaupu/pennyvat/model"
 	"github.com/rs/zerolog"
@@ -23,13 +24,12 @@ func main() {
 
 	log.Debug().Interface("config", cfg).Send()
 
-	// client
-	client := model.Client{
-		BaseURL: cfg.Pennylane.APIURL,
-		APIKey:  cfg.Pennylane.APIKey,
-		Client:  http.DefaultClient,
-		Logger:  &log.Logger,
-	}
+	// clients
+	client := api.NewClient(cfg, &log.Logger)
+	accountsClient := client.NewLedgerAccountsClient()
+	entryLinesClient := client.NewLedgerEntryLinesClient()
+	entryClient := client.NewLedgerEntryClient()
+	ctx := context.Background()
 
 	accounts := []model.LedgerAccount{}
 	for _, prefix := range []string{
@@ -38,11 +38,15 @@ func main() {
 		cfg.VATAccountsNumberPrefix.DeductibleImmo,
 		"70",
 	} {
-		results, err := client.ListLedgerAccountsByPrefix(prefix)
-		if err != nil {
+		results, e := accountsClient.ListLedgerAccountsByPrefix(ctx, prefix)
+		if e != nil {
 			log.Error().Err(err).Msg("An error occurred listing accounts")
 			os.Exit(1)
 		}
+		log.Debug().
+			Int("number", len(results)).
+			Str("prefix", prefix).
+			Msg("Got account info")
 
 		accounts = append(accounts, results...)
 	}
@@ -55,7 +59,7 @@ func main() {
 			Msg("Account")
 	}
 
-	items, err := client.ListLedgerEntryLines(2026, 2, accounts)
+	items, err := entryLinesClient.ListLedgerEntryLines(ctx, 2026, 2, accounts)
 	if err != nil {
 		log.Error().Err(err).Msg("An error occurred listing ledger entry lines")
 		os.Exit(1)
@@ -63,7 +67,7 @@ func main() {
 
 	lines := []string{}
 	for _, item := range items {
-		entry, err := client.GetLedgerEntry(item.LedgerEntry.ID)
+		entry, err := entryClient.Get(ctx, item.LedgerEntry.ID)
 		if err != nil {
 			log.Error().Err(err).Int64("id", item.ID).Msg("An error occurred getting ledger entry")
 			continue

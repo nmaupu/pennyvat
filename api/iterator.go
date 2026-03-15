@@ -1,12 +1,16 @@
-package model
+package api
 
-import "fmt"
+import (
+	"fmt"
 
-type ListFunc[Item any, Resp PennylaneResponder[Item]] func(filter []FilterEntry, cursor string) (Resp, error)
+	"github.com/nmaupu/pennyvat/model"
+)
 
-type Iterator[Item any, Resp PennylaneResponder[Item]] struct {
-	client    *Client
-	filter    []FilterEntry
+type ListFunc[Item any, Resp model.PennylaneResponder[Item]] func(filter []model.FilterEntry, cursor string) (Resp, error)
+
+type Iterator[Item any, Resp model.PennylaneResponder[Item]] struct {
+	client    *client
+	filter    []model.FilterEntry
 	cursor    string
 	started   bool
 	finished  bool
@@ -15,9 +19,9 @@ type Iterator[Item any, Resp PennylaneResponder[Item]] struct {
 	listFunc  ListFunc[Item, Resp]
 }
 
-func NewIterator[Item any, Resp PennylaneResponder[Item]](client *Client, filter []FilterEntry, listFunc ListFunc[Item, Resp]) *Iterator[Item, Resp] {
+func NewIterator[Item any, Resp model.PennylaneResponder[Item]](cli *client, filter []model.FilterEntry, listFunc ListFunc[Item, Resp]) *Iterator[Item, Resp] {
 	return &Iterator[Item, Resp]{
-		client:   client,
+		client:   cli,
 		filter:   filter,
 		listFunc: listFunc,
 	}
