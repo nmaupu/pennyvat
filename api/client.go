@@ -74,51 +74,56 @@ func (c *client) newRequestWithContext(ctx context.Context, method, endpoint str
 }
 
 // doWithRateLimit runs one HTTP round-trip via doRequest. On 429 it waits for
-// Retry-After then retries the same request. All calls are serialized so no
-// other request runs until the current one (and its retries) complete.
-func (c *client) doWithRateLimit(ctx context.Context, doRequest func() (*http.Response, []byte, error)) (statusCode int, body []byte, err error) {
+// Retry-After then retries the same request. Concurrent calls are serialized
+// through the mutex, and rateLimitUntil prevents any request while rate-limited.
+func (c *client) doWithRateLimit(ctx context.Context, doRequest func() (*http.Response, []byte, error)) (int, []byte, error) {
 	for {
-		c.mu.Lock()
-		now := time.Now()
-		if now.Before(c.rateLimitUntil) {
-			wait := time.Until(c.rateLimitUntil)
-			c.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return 0, nil, ctx.Err()
-			case <-time.After(wait):
-			}
-			continue
+		statusCode, body, err, retryAfter := c.execRequest(doRequest)
+		if retryAfter <= 0 {
+			return statusCode, body, err
 		}
-		resp, body, err := doRequest()
-		if err != nil {
-			c.mu.Unlock()
-			return 0, nil, err
-		}
-		if resp.StatusCode != 429 {
-			c.mu.Unlock()
-			return resp.StatusCode, body, nil
-		}
-		retryAfter := 2
-		if s := resp.Header.Get("Retry-After"); s != "" {
-			if n, parseErr := strconv.Atoi(s); parseErr == nil && n > 0 {
-				retryAfter = n
-			}
-		}
-		c.rateLimitUntil = time.Now().Add(time.Duration(retryAfter) * time.Second)
-		c.Logger.Info().
-			Int("retry_after_seconds", retryAfter).
-			Time("retry_at", c.rateLimitUntil).
-			Msg("Rate limited by Pennylane API (429), waiting before retry")
-		// Hold lock during sleep so no other request runs until we retry
 		select {
 		case <-ctx.Done():
-			c.mu.Unlock()
 			return 0, nil, ctx.Err()
-		case <-time.After(time.Duration(retryAfter) * time.Second):
+		case <-time.After(retryAfter):
 		}
-		c.mu.Unlock()
 	}
+}
+
+// execRequest runs a single attempt under the mutex. A positive retryAfter
+// means the caller should wait and retry; statusCode/body/err are only
+// meaningful when retryAfter is 0.
+func (c *client) execRequest(doRequest func() (*http.Response, []byte, error)) (statusCode int, body []byte, err error, retryAfter time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if wait := time.Until(c.rateLimitUntil); wait > 0 {
+		return 0, nil, nil, wait
+	}
+
+	resp, body, err := doRequest()
+	if err != nil {
+		return 0, nil, err, 0
+	}
+
+	if resp.StatusCode != 429 {
+		return resp.StatusCode, body, nil, 0
+	}
+
+	retrySeconds := 2
+	if s := resp.Header.Get("Retry-After"); s != "" {
+		if n, parseErr := strconv.Atoi(s); parseErr == nil && n > 0 {
+			retrySeconds = n
+		}
+	}
+	d := time.Duration(retrySeconds) * time.Second
+	c.rateLimitUntil = time.Now().Add(d)
+	c.Logger.Info().
+		Int("retry_after_seconds", retrySeconds).
+		Time("retry_at", c.rateLimitUntil).
+		Msg("Rate limited by Pennylane API (429), waiting before retry")
+
+	return 0, nil, nil, d
 }
 
 func (c *client) listPage(ctx context.Context, endpoint string, filter []model.FilterEntry, cursor string, response any) error {
