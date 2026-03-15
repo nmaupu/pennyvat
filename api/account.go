@@ -33,18 +33,6 @@ func (l *ledgerAccountsClient) ListLedgerAccountsByPrefix(ctx context.Context, p
 		return response, err
 	}
 
-	accounts := []model.LedgerAccount{}
-	it := NewIterator(l.client, filter, listFunc)
-	for it.Next() {
-		l.logger.Trace().
-			Str("prefix", prefix).
-			Str("func", "ListLedgerAccountsByPrefix").
-			Msg("it.Next() is called")
-		if it.Err() != nil {
-			return nil, it.Err()
-		}
-		accounts = append(accounts, it.Items()...)
-	}
-
-	return accounts, nil
+	it := NewIterator(filter, listFunc)
+	return it.CollectAll()
 }

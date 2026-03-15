@@ -12,12 +12,12 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 var (
 	configPath string
 	logLevel   string
+	appConfig  *cfg.PennyvatConfig
 )
 
 // RootCmd is the root command.
@@ -25,19 +25,19 @@ var RootCmd = &cobra.Command{
 	Use:   "pennyvat",
 	Short: "Pennyvat - VAT processing with Pennylane",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if configPath != "" {
-			viper.SetConfigFile(configPath)
-			if err := viper.ReadInConfig(); err == nil {
-				logLevel = viper.GetString("level")
-				if logLevel == "" {
-					logLevel = "debug"
-				}
-			}
-		}
-		if err := setupLogLevel(logLevel); err != nil {
+		log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
+
+		config, err := cfg.Load(configPath)
+		if err != nil {
 			return err
 		}
-		return nil
+		appConfig = config
+
+		level := config.LogLevel
+		if cmd.Flags().Changed("level") {
+			level = logLevel
+		}
+		return setupLogLevel(level)
 	},
 }
 
@@ -51,9 +51,6 @@ var VatCmd = &cobra.Command{
 func init() {
 	RootCmd.PersistentFlags().StringVarP(&configPath, "config", "c", "", "config file to load")
 	RootCmd.PersistentFlags().StringVar(&logLevel, "level", "debug", "log level (trace, debug, info, warn, error)")
-
-	_ = viper.BindPFlag("config", RootCmd.PersistentFlags().Lookup("config"))
-	_ = viper.BindPFlag("level", RootCmd.PersistentFlags().Lookup("level"))
 
 	RootCmd.AddCommand(VatCmd)
 
@@ -81,16 +78,9 @@ func runVat(cmd *cobra.Command, args []string) error {
 	year, _ := cmd.Flags().GetInt("year")
 	month, _ := cmd.Flags().GetInt("month")
 
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr, TimeFormat: time.RFC3339})
-	log.Info().Msg("Loading config")
-	config, err := cfg.Load(configPath)
-	if err != nil {
-		return err
-	}
+	log.Debug().Interface("config", appConfig).Send()
 
-	log.Debug().Interface("config", config).Send()
-
-	clients := api.NewClients(config, &log.Logger)
+	clients := api.NewClients(appConfig, &log.Logger)
 
 	svc := &vat.Service{
 		Accounts:   clients.GetLedgerAccountsClient(),
@@ -100,7 +90,7 @@ func runVat(cmd *cobra.Command, args []string) error {
 	}
 
 	ctx := context.Background()
-	lines, err := svc.ComputeVAT(ctx, year, month, config.VATAccountNumberPrefixes)
+	lines, err := svc.ComputeVAT(ctx, year, month, appConfig.VATAccountNumberPrefixes)
 	if err != nil {
 		return err
 	}

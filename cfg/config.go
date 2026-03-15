@@ -22,6 +22,7 @@ type PennyvatConfig struct {
 		APIKey string `mapstructure:"api_key"`
 	} `mapstructure:"pennylane"`
 	VATAccountNumberPrefixes []string `mapstructure:"vat_account_number_prefixes"`
+	LogLevel                 string   `mapstructure:"level"`
 }
 
 func Load(configPath string) (*PennyvatConfig, error) {
@@ -41,6 +42,7 @@ func Load(configPath string) (*PennyvatConfig, error) {
 	}
 
 	// Defaults
+	v.SetDefault("level", "debug")
 	v.SetDefault("pennylane.api_url", PennylaneAPIURLDefault)
 	v.SetDefault("vat_account_number_prefixes", []string{
 		PrefixCollectedDefault,

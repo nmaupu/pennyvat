@@ -9,7 +9,6 @@ import (
 type ListFunc[Item any, Resp model.PennylaneResponder[Item]] func(filter []model.FilterEntry, cursor string) (Resp, error)
 
 type Iterator[Item any, Resp model.PennylaneResponder[Item]] struct {
-	client    *client
 	filter    []model.FilterEntry
 	cursor    string
 	started   bool
@@ -19,9 +18,8 @@ type Iterator[Item any, Resp model.PennylaneResponder[Item]] struct {
 	listFunc  ListFunc[Item, Resp]
 }
 
-func NewIterator[Item any, Resp model.PennylaneResponder[Item]](cli *client, filter []model.FilterEntry, listFunc ListFunc[Item, Resp]) *Iterator[Item, Resp] {
+func NewIterator[Item any, Resp model.PennylaneResponder[Item]](filter []model.FilterEntry, listFunc ListFunc[Item, Resp]) *Iterator[Item, Resp] {
 	return &Iterator[Item, Resp]{
-		client:   cli,
 		filter:   filter,
 		listFunc: listFunc,
 	}
@@ -64,4 +62,15 @@ func (it *Iterator[Item, Resp]) Items() []Item {
 
 func (it *Iterator[Item, Resp]) Err() error {
 	return it.err
+}
+
+func (it *Iterator[Item, Resp]) CollectAll() ([]Item, error) {
+	var all []Item
+	for it.Next() {
+		all = append(all, it.Items()...)
+	}
+	if err := it.Err(); err != nil {
+		return nil, err
+	}
+	return all, nil
 }

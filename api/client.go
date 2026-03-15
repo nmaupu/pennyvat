@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
+	"path"
 	"strconv"
 	"sync"
 	"time"
@@ -202,7 +202,7 @@ func (c *client) get(ctx context.Context, endpoint string, id int64, response an
 	statusCode, body, err := c.doWithRateLimit(ctx, func() (*http.Response, []byte, error) {
 		req, err := c.newRequestWithContext(ctx,
 			http.MethodGet,
-			filepath.Join(endpoint, strconv.FormatInt(id, 10)),
+			path.Join(endpoint, strconv.FormatInt(id, 10)),
 			nil, nil, nil)
 		if err != nil {
 			return nil, nil, err

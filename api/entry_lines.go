@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/nmaupu/pennyvat/model"
-	"github.com/samber/lo"
 )
 
 const (
@@ -23,9 +22,11 @@ type ledgerEntryLinesClient struct {
 func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year, month int, includeAccounts []model.LedgerAccount) ([]model.LedgerEntryLine, error) {
 	firstDayOfMonth := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
 	lastDayOfMonth := time.Date(year, time.Month(month)+1, 0, 0, 0, 0, 0, time.UTC)
-	accounts := []string{}
+	accountSet := make(map[string]struct{}, len(includeAccounts))
+	accountNumbers := make([]string, 0, len(includeAccounts))
 	for _, acc := range includeAccounts {
-		accounts = append(accounts, acc.Number)
+		accountSet[acc.Number] = struct{}{}
+		accountNumbers = append(accountNumbers, acc.Number)
 	}
 
 	filter := []model.FilterEntry{
@@ -39,8 +40,8 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 	// }
 
 	l.logger.Debug().
-		Int("num_accounts", len(accounts)).
-		Strs("account_number", accounts).
+		Int("num_accounts", len(accountNumbers)).
+		Strs("account_number", accountNumbers).
 		Msg("accounts filtered")
 
 	listFunc := func(f []model.FilterEntry, cursor string) (*model.LedgerEntryLinesResponse, error) {
@@ -49,20 +50,17 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 		return response, err
 	}
 
-	entryLines := []model.LedgerEntryLine{}
-	it := NewIterator(l.client, filter, listFunc)
-	for it.Next() {
-		l.logger.Trace().
-			Str("func", "ListLedgerEntryLines").
-			Msg("it.Next() is called")
-		if it.Err() != nil {
-			return nil, it.Err()
-		}
-		entryLines = append(entryLines, it.Items()...)
+	it := NewIterator(filter, listFunc)
+	entryLines, err := it.CollectAll()
+	if err != nil {
+		return nil, err
 	}
 
-	// Filter out accounts not included
-	return lo.Filter(entryLines, func(item model.LedgerEntryLine, index int) bool {
-		return lo.Contains(accounts, item.LedgerAccount.Number)
-	}), nil
+	filtered := make([]model.LedgerEntryLine, 0, len(entryLines))
+	for _, item := range entryLines {
+		if _, ok := accountSet[item.LedgerAccount.Number]; ok {
+			filtered = append(filtered, item)
+		}
+	}
+	return filtered, nil
 }

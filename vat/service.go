@@ -3,21 +3,21 @@ package vat
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/model"
 	"github.com/rs/zerolog"
+	"github.com/shopspring/decimal"
 )
 
 type Line struct {
-	Amount        float64
+	Amount        decimal.Decimal
 	AccountNumber string
 	Label         string
 }
 
 func (l Line) String() string {
-	return fmt.Sprintf("%0.2f (%s) - %s", l.Amount, l.AccountNumber, l.Label)
+	return fmt.Sprintf("%s (%s) - %s", l.Amount.StringFixed(2), l.AccountNumber, l.Label)
 }
 
 type Service struct {
@@ -67,12 +67,18 @@ func (s *Service) fetchAccounts(ctx context.Context, prefixes []string) ([]model
 }
 
 func (s *Service) buildLines(ctx context.Context, items []model.LedgerEntryLine) ([]Line, error) {
+	entryCache := make(map[int64]*model.LedgerEntry)
 	var lines []Line
 	for _, item := range items {
-		entry, err := s.Entries.Get(ctx, item.LedgerEntry.ID)
-		if err != nil {
-			s.Logger.Error().Err(err).Int64("id", item.ID).Msg("Failed to get ledger entry")
-			continue
+		entry, ok := entryCache[item.LedgerEntry.ID]
+		if !ok {
+			var err error
+			entry, err = s.Entries.Get(ctx, item.LedgerEntry.ID)
+			if err != nil {
+				s.Logger.Error().Err(err).Int64("id", item.ID).Msg("Failed to get ledger entry")
+				continue
+			}
+			entryCache[item.LedgerEntry.ID] = entry
 		}
 
 		amount, err := computeAmount(item.Debit, item.Credit)
@@ -90,18 +96,18 @@ func (s *Service) buildLines(ctx context.Context, items []model.LedgerEntryLine)
 	return lines, nil
 }
 
-func computeAmount(debitStr, creditStr string) (float64, error) {
-	debit, err := strconv.ParseFloat(debitStr, 64)
+func computeAmount(debitStr, creditStr string) (decimal.Decimal, error) {
+	debit, err := decimal.NewFromString(debitStr)
 	if err != nil {
-		return 0, fmt.Errorf("parsing debit %q: %w", debitStr, err)
+		return decimal.Zero, fmt.Errorf("parsing debit %q: %w", debitStr, err)
 	}
-	credit, err := strconv.ParseFloat(creditStr, 64)
+	credit, err := decimal.NewFromString(creditStr)
 	if err != nil {
-		return 0, fmt.Errorf("parsing credit %q: %w", creditStr, err)
+		return decimal.Zero, fmt.Errorf("parsing credit %q: %w", creditStr, err)
 	}
 
-	if debit != 0 {
+	if !debit.IsZero() {
 		return debit, nil
 	}
-	return -credit, nil
+	return credit.Neg(), nil
 }
