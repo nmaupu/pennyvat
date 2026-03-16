@@ -3,6 +3,7 @@ package vat
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/model"
@@ -39,20 +40,6 @@ func Newservice(c api.Clients, l *zerolog.Logger) Service {
 	}
 }
 
-func (s *service) ComputeVAT(ctx context.Context, year, month int, prefixes []string) ([]Line, error) {
-	accounts, err := s.fetchAccounts(ctx, prefixes)
-	if err != nil {
-		return nil, err
-	}
-
-	items, err := s.Clients.GetLedgerEntryLinesClient().ListLedgerEntryLines(ctx, year, month, accounts)
-	if err != nil {
-		return nil, fmt.Errorf("listing ledger entry lines: %w", err)
-	}
-
-	return s.buildLines(ctx, items)
-}
-
 func (s *service) fetchAccounts(ctx context.Context, prefixes []string) ([]model.LedgerAccount, error) {
 	var accounts []model.LedgerAccount
 	for _, prefix := range prefixes {
@@ -78,6 +65,20 @@ func (s *service) fetchAccounts(ctx context.Context, prefixes []string) ([]model
 	return accounts, nil
 }
 
+func (s *service) ComputeVAT(ctx context.Context, year, month int, prefixes []string) ([]Line, error) {
+	accounts, err := s.fetchAccounts(ctx, prefixes)
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := s.Clients.GetLedgerEntryLinesClient().ListLedgerEntryLines(ctx, year, month, accounts)
+	if err != nil {
+		return nil, fmt.Errorf("listing ledger entry lines: %w", err)
+	}
+
+	return s.buildLines(ctx, items)
+}
+
 func (s *service) buildLines(ctx context.Context, items []model.LedgerEntryLine) ([]Line, error) {
 	entryCache := make(map[int64]*model.LedgerEntry)
 	var lines []Line
@@ -99,9 +100,29 @@ func (s *service) buildLines(ctx context.Context, items []model.LedgerEntryLine)
 			continue
 		}
 
+		accountNumber := item.LedgerAccount.Number
+
+		// account 411 is used to get "base HT" but only for 'credit' lines (encaissements)
+		if amount.IsPositive() && !amount.IsZero() && strings.HasPrefix(item.LedgerAccount.Number, model.PrefixClients) {
+			// we have a credit - overriding the account
+			accountNumber = model.PrefixBaseHT
+			amount, err = s.getBaseHTFromEntry(ctx, item)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		s.Logger.Trace().
+			Str("amount", amount.String()).
+			Str("account_number", accountNumber).
+			Str("label", entry.Label).
+			Str("date", entry.Date).
+			Int64("AccountID", item.LedgerAccount.ID).
+			Msg("Adding line")
+
 		lines = append(lines, Line{
 			Amount:        amount,
-			AccountNumber: item.LedgerAccount.Number,
+			AccountNumber: accountNumber,
 			Label:         entry.Label,
 			Date:          entry.Date,
 			AccountID:     item.LedgerAccount.ID,
@@ -121,9 +142,51 @@ func computeAmount(debitStr, creditStr string) (decimal.Decimal, error) {
 	}
 
 	if !debit.IsZero() {
-		return debit, nil
+		return debit.Neg(), nil
 	}
 	return credit, nil
+}
+
+func (s *service) getBaseHTFromEntry(ctx context.Context, entry model.LedgerEntryLine) (decimal.Decimal, error) {
+	letteredEntries, err := s.Clients.GetLedgerEntryLinesClient().GetLetteredByURL(ctx, entry.LetteredLedgerEntryLines.URL)
+	if err != nil {
+		return decimal.Zero, err
+	}
+
+	ret := decimal.Zero
+
+	for _, le := range letteredEntries {
+		amount, err := computeAmount(le.Debit, le.Credit)
+		if err != nil {
+			return decimal.Zero, err
+		}
+		if amount.IsNegative() { // looking for a debit here
+			// Retrieving this ID again (bug api where ledger_entry.id is truncated with the header X-Use-2026-API-Changes: true)
+			specificEntryLine, err := s.Clients.GetLedgerEntryLinesClient().Get(ctx, le.ID)
+			if err != nil {
+				return decimal.Zero, err
+			}
+
+			// now getting ledger_entries for the gotten ledger_entry.id. Following ?
+			specificLedgerEntry, err := s.Clients.GetLedgerEntryClient().Get(ctx, specificEntryLine.LedgerEntry.ID)
+			if err != nil {
+				return decimal.Zero, err
+			}
+
+			// now we can get entry with account 706 to get the base HT
+			for _, e := range specificLedgerEntry.LedgerEntryLines {
+				if strings.HasPrefix(e.LedgerAccount.Number, model.PrefixServicesSell) {
+					ret, err = computeAmount(e.Debit, e.Credit)
+					if err != nil {
+						return decimal.Zero, err
+					}
+					break
+				}
+			}
+		}
+	}
+
+	return ret, nil
 }
 
 func (s *service) ComputeCA3(lines []Line) (model.CA3, error) {

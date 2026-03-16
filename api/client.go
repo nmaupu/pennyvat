@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"strconv"
 	"sync"
 	"time"
@@ -200,20 +199,22 @@ func (c *client) listPage(ctx context.Context, endpoint string, filter []model.F
 	return json.Unmarshal(body, response)
 }
 
-func (c *client) get(ctx context.Context, endpoint string, id int64, response any) error {
+func (c *client) get(ctx context.Context, endpoint string, response any, includeMigrationHeader bool) error {
 	c.logger.Trace().
 		Str("endpoint", endpoint).
-		Int64("id", id).
 		Msg("Getting id")
 
 	statusCode, body, err := c.doWithRateLimit(ctx, func() (*http.Response, []byte, error) {
-		req, err := c.newRequestWithContext(ctx,
-			http.MethodGet,
-			path.Join(endpoint, strconv.FormatInt(id, 10)),
-			nil, nil, nil)
+		req, err := c.newRequestWithContext(ctx, http.MethodGet, endpoint, nil, nil, nil)
 		if err != nil {
 			return nil, nil, err
 		}
+
+		// Ensuring req does not contain the buggy header (new pagination) because some IDs are truncated in the response otherwise
+		if !includeMigrationHeader {
+			req.Header.Set("X-Use-2026-API-Changes", "false")
+		}
+
 		resp, err := c.httpClient.Do(req)
 		if err != nil {
 			return nil, nil, err

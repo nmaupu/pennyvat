@@ -20,6 +20,9 @@ var (
 		PrefixCollected:      {fieldVATCollected},
 		PrefixDeductibleABS:  {fieldDeduc},
 		PrefixDeductibleImmo: {fieldDeducImmo},
+		PrefixBaseHT:         {fieldServiceSell, fieldBaseHT}, // The base HT is stored from the 411 clients with multiple API requests
+		PrefixServicesSell:   {},                              // ignoring those lines
+		PrefixClients:        {},                              // ignoring those lines
 	}
 )
 
@@ -65,7 +68,12 @@ func (ca3 CA3) Add(accountNumber string, amount decimal.Decimal) error {
 	for _, p := range GetAllPrefixes() {
 		if strings.HasPrefix(accountNumber, p) {
 			prefix = p
+			break
 		}
+	}
+
+	if prefix == "" {
+		return nil // ignoring
 	}
 
 	fields, ok := CA3Mapping[prefix]
@@ -90,10 +98,11 @@ func (ca3 CA3) Get(f Field) decimal.Decimal {
 
 func (ca3 CA3) String() string {
 	ret := []string{}
-	collected := ca3.Get(fieldVATCollected)
-	deduc := ca3.Get(fieldDeduc)
-	deducImmo := ca3.Get(fieldDeducImmo)
-	report := ca3.Get(fieldReport)
+	collected := ca3.Get(fieldVATCollected).Abs()
+	deduc := ca3.Get(fieldDeduc).Abs()
+	deducImmo := ca3.Get(fieldDeducImmo).Abs()
+	report := ca3.Get(fieldReport).Abs()
+
 	toPay := collected.Sub(deduc.Add(deducImmo).Add(report)).Round(0)
 	if toPay.IsNegative() {
 		ca3[fieldReport].Add(toPay)

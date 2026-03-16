@@ -44,9 +44,10 @@ var RootCmd = &cobra.Command{
 
 // VatCmd is the vat subcommand.
 var VatCmd = &cobra.Command{
-	Use:   "vat",
-	Short: "Process VAT for a given period",
-	RunE:  runVat,
+	Use:          "vat",
+	Short:        "Process VAT for a given period",
+	RunE:         runVat,
+	SilenceUsage: true,
 }
 
 func init() {

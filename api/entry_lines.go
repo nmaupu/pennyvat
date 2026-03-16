@@ -2,6 +2,9 @@ package api
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nmaupu/pennyvat/model"
@@ -13,6 +16,9 @@ const (
 
 type LedgerEntryLinesClient interface {
 	ListLedgerEntryLines(ctx context.Context, year, month int, includeAccounts []model.LedgerAccount) ([]model.LedgerEntryLine, error)
+	GetLetteredByID(ctx context.Context, id int64) ([]model.LedgerEntryLine, error)
+	GetLetteredByURL(ctx context.Context, url string) ([]model.LedgerEntryLine, error)
+	Get(ctx context.Context, id int64) (*model.LedgerEntryLine, error)
 }
 
 type ledgerEntryLinesClient struct {
@@ -56,13 +62,49 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 		return nil, err
 	}
 
-	// Here we have all entries for a specifc month
-
-	filtered := make([]model.LedgerEntryLine, 0, len(entryLines))
+	filtered := []model.LedgerEntryLine{}
 	for _, item := range entryLines {
 		if _, ok := accountSet[item.LedgerAccount.Number]; ok {
 			filtered = append(filtered, item)
 		}
 	}
 	return filtered, nil
+}
+
+func (l *ledgerEntryLinesClient) GetLetteredByID(ctx context.Context, id int64) ([]model.LedgerEntryLine, error) {
+	l.logger.Debug().Int64("id", id).Msg("Calling entry lines lettered api")
+
+	// BUG api: if using the migration header, it does not work with this call
+	// Passing false for the migration header 'X-USE-2026-API-Changes'
+	response := &model.LedgerEntryLinesResponse{}
+	if err := l.get(ctx, fmt.Sprintf("%s/%d/lettered_ledger_entry_lines", ledgerEntryLinesEndpoint, id), response, false); err != nil {
+		return nil, err
+	}
+
+	return response.Items, nil
+}
+
+func (l *ledgerEntryLinesClient) GetLetteredByURL(ctx context.Context, url string) ([]model.LedgerEntryLine, error) {
+	// Getting ID from URL
+	u, _ := strings.CutPrefix(url, l.baseURL)
+	toks := strings.Split(u, "/")
+	if len(toks) != 4 { // u begins with a slash
+		return nil, fmt.Errorf("unable to extract ID from url %s", url)
+	}
+
+	id, err := strconv.ParseInt(toks[2], 10, 64)
+	if err != nil {
+		return nil, err
+	}
+
+	return l.GetLetteredByID(ctx, id)
+}
+
+func (l *ledgerEntryLinesClient) Get(ctx context.Context, id int64) (*model.LedgerEntryLine, error) {
+	entry := &model.LedgerEntryLine{}
+	if err := l.get(ctx, fmt.Sprintf("%s/%d", ledgerEntryLinesEndpoint, id), entry, true); err != nil {
+		return nil, err
+	}
+
+	return entry, nil
 }
