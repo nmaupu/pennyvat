@@ -108,6 +108,7 @@ func (c *client) newRequestWithContext(ctx context.Context, method, endpoint str
 		return nil, err
 	}
 
+	req.Header.Set("X-Use-2026-API-Changes", "true")
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
 	return req, nil

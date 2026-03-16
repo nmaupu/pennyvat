@@ -1,8 +1,118 @@
 package model
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/shopspring/decimal"
+)
+
 type Field struct {
-	Number int
-	Name   string
+	Name  string `mapstructure:"name"`
+	Label string `mapstructure:"label"`
 }
 
-type CA3 map[Field]int
+type CA3 map[Field]decimal.Decimal
+
+var (
+	CA3Mapping = map[string][]Field{
+		PrefixCollected:      {fieldVATCollected},
+		PrefixDeductibleABS:  {fieldDeduc},
+		PrefixDeductibleImmo: {fieldDeducImmo},
+	}
+)
+
+var (
+	fieldServiceSell = Field{
+		Name:  "A1",
+		Label: "Ventes, prestations de services",
+	}
+	fieldBaseHT = Field{
+		Name:  "8",
+		Label: "Taux normal 20%",
+	}
+	fieldDeducImmo = Field{
+		Name:  "19",
+		Label: "Biens constituant des immobilisations",
+	}
+	fieldDeduc = Field{
+		Name:  "20",
+		Label: "Autres biens et services",
+	}
+	fieldReport = Field{
+		Name:  "22",
+		Label: "Report du crédit apparaissant ligne 27 de la précédente déclaration",
+	}
+	fieldVATCollected = Field{
+		Name:  "VAT collected",
+		Label: "VAT collected",
+	}
+)
+
+func NewCA3() CA3 {
+	return map[Field]decimal.Decimal{
+		fieldServiceSell: decimal.Zero,
+		fieldBaseHT:      decimal.Zero,
+		fieldDeducImmo:   decimal.Zero,
+		fieldReport:      decimal.Zero,
+	}
+}
+
+func (ca3 CA3) Add(accountNumber string, amount decimal.Decimal) error {
+	// Looking for account number prefix given the entire accountNumber
+	prefix := ""
+	for _, p := range GetAllPrefixes() {
+		if strings.HasPrefix(accountNumber, p) {
+			prefix = p
+		}
+	}
+
+	fields, ok := CA3Mapping[prefix]
+	if !ok {
+		return fmt.Errorf("unknown prefix %s for CA3", prefix)
+	}
+
+	for _, field := range fields {
+		ca3[field] = ca3[field].Add(amount)
+	}
+
+	return nil
+}
+
+func (ca3 CA3) Get(f Field) decimal.Decimal {
+	v, ok := ca3[f]
+	if !ok {
+		return decimal.Zero
+	}
+	return v
+}
+
+func (ca3 CA3) String() string {
+	ret := []string{}
+	collected := ca3.Get(fieldVATCollected)
+	deduc := ca3.Get(fieldDeduc)
+	deducImmo := ca3.Get(fieldDeducImmo)
+	report := ca3.Get(fieldReport)
+	toPay := collected.Sub(deduc.Add(deducImmo).Add(report)).Round(0)
+	if toPay.IsNegative() {
+		ca3[fieldReport].Add(toPay)
+		toPay = decimal.Zero
+	}
+
+	keys := []Field{}
+	for k := range ca3 {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b Field) int {
+		return -1 * strings.Compare(a.Name, b.Name)
+	})
+
+	for _, key := range keys {
+		v := ca3[key]
+		ret = append(ret, fmt.Sprintf("%s: %s", key.Name, v.Abs().Round(0).String()))
+	}
+	ret = append(ret, fmt.Sprintf("To pay: %s", toPay.Abs()))
+
+	return strings.Join(ret, "\n")
+}

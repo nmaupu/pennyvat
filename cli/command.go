@@ -8,6 +8,7 @@ import (
 
 	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/cfg"
+	"github.com/nmaupu/pennyvat/model"
 	"github.com/nmaupu/pennyvat/vat"
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -34,7 +35,7 @@ var RootCmd = &cobra.Command{
 		appConfig = config
 
 		level := config.LogLevel
-		if cmd.Flags().Changed("level") {
+		if cmd.Flags().Changed("log_level") {
 			level = logLevel
 		}
 		return setupLogLevel(level)
@@ -50,7 +51,7 @@ var VatCmd = &cobra.Command{
 
 func init() {
 	RootCmd.PersistentFlags().StringVarP(&configPath, "config", "c", "", "config file to load")
-	RootCmd.PersistentFlags().StringVar(&logLevel, "level", "debug", "log level (trace, debug, info, warn, error)")
+	RootCmd.PersistentFlags().StringVar(&logLevel, "log_level", "debug", "log level (trace, debug, info, warn, error)")
 
 	RootCmd.AddCommand(VatCmd)
 
@@ -84,7 +85,7 @@ func runVat(cmd *cobra.Command, args []string) error {
 	svc := vat.Newservice(clients, &log.Logger)
 
 	ctx := context.Background()
-	lines, err := svc.ComputeVAT(ctx, year, month, appConfig.VATAccountNumberPrefixes)
+	lines, err := svc.ComputeVAT(ctx, year, month, model.GetAllPrefixes())
 	if err != nil {
 		return err
 	}
@@ -92,6 +93,13 @@ func runVat(cmd *cobra.Command, args []string) error {
 	for _, line := range lines {
 		fmt.Println(line)
 	}
+
+	ca3, err := svc.ComputeCA3(lines)
+	if err != nil {
+		return err
+	}
+	fmt.Println("----------")
+	fmt.Println(ca3)
 
 	return nil
 }

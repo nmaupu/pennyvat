@@ -56,6 +56,8 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 		return nil, err
 	}
 
+	// Here we have all entries for a specifc month
+
 	filtered := make([]model.LedgerEntryLine, 0, len(entryLines))
 	for _, item := range entryLines {
 		if _, ok := accountSet[item.LedgerAccount.Number]; ok {

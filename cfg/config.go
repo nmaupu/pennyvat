@@ -9,11 +9,6 @@ import (
 
 const (
 	PennylaneAPIURLDefault = "https://app.pennylane.com/api/external/v2"
-
-	PrefixDeductibleABSDefault  = "44566"
-	PrefixDeductibleImmoDefault = "44562"
-	PrefixCollectedDefault      = "4457"
-	PrefixServiceSell           = "70"
 )
 
 type PennyvatConfig struct {
@@ -21,8 +16,8 @@ type PennyvatConfig struct {
 		APIURL string `mapstructure:"api_url"`
 		APIKey string `mapstructure:"api_key"`
 	} `mapstructure:"pennylane"`
-	VATAccountNumberPrefixes []string `mapstructure:"vat_account_number_prefixes"`
-	LogLevel                 string   `mapstructure:"level"`
+
+	LogLevel string `mapstructure:"log_level"`
 }
 
 func Load(configPath string) (*PennyvatConfig, error) {
@@ -44,12 +39,6 @@ func Load(configPath string) (*PennyvatConfig, error) {
 	// Defaults
 	v.SetDefault("level", "debug")
 	v.SetDefault("pennylane.api_url", PennylaneAPIURLDefault)
-	v.SetDefault("vat_account_number_prefixes", []string{
-		PrefixCollectedDefault,
-		PrefixDeductibleABSDefault,
-		PrefixDeductibleImmoDefault,
-		PrefixServiceSell,
-	})
 
 	// Environment variables
 	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))

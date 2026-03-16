@@ -13,15 +13,18 @@ import (
 type Line struct {
 	Amount        decimal.Decimal
 	AccountNumber string
+	AccountID     int64
 	Label         string
+	Date          string
 }
 
 func (l Line) String() string {
-	return fmt.Sprintf("%s (%s) - %s", l.Amount.StringFixed(2), l.AccountNumber, l.Label)
+	return fmt.Sprintf("%s %s - %s (%s) - accountID=%d", l.Date, l.Label, l.Amount.StringFixed(2), l.AccountNumber, l.AccountID)
 }
 
 type Service interface {
 	ComputeVAT(ctx context.Context, year, month int, prefixes []string) ([]Line, error)
+	ComputeCA3(lines []Line) (model.CA3, error)
 }
 
 type service struct {
@@ -100,6 +103,8 @@ func (s *service) buildLines(ctx context.Context, items []model.LedgerEntryLine)
 			Amount:        amount,
 			AccountNumber: item.LedgerAccount.Number,
 			Label:         entry.Label,
+			Date:          entry.Date,
+			AccountID:     item.LedgerAccount.ID,
 		})
 	}
 	return lines, nil
@@ -118,5 +123,17 @@ func computeAmount(debitStr, creditStr string) (decimal.Decimal, error) {
 	if !debit.IsZero() {
 		return debit, nil
 	}
-	return credit.Neg(), nil
+	return credit, nil
+}
+
+func (s *service) ComputeCA3(lines []Line) (model.CA3, error) {
+	ca3 := model.NewCA3()
+
+	for _, l := range lines {
+		if err := ca3.Add(l.AccountNumber, l.Amount); err != nil {
+			return nil, err
+		}
+	}
+
+	return ca3, nil
 }
