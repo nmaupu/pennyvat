@@ -21,7 +21,7 @@ type ledgerEntryClient struct {
 
 func (l *ledgerEntryClient) Get(ctx context.Context, id int64) (*model.LedgerEntry, error) {
 	entry := &model.LedgerEntry{}
-	if err := l.get(ctx, fmt.Sprintf("%s/%d", ledgerEntryEndpoint, id), entry, true); err != nil {
+	if err := l.get(ctx, fmt.Sprintf("%s/%d", ledgerEntryEndpoint, id), entry); err != nil {
 		return nil, err
 	}
 

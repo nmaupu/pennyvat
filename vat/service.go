@@ -161,14 +161,8 @@ func (s *service) getBaseHTFromEntry(ctx context.Context, entry model.LedgerEntr
 			return decimal.Zero, err
 		}
 		if amount.IsNegative() { // looking for a debit here
-			// Retrieving this ID again (bug api where ledger_entry.id is truncated with the header X-Use-2026-API-Changes: true)
-			specificEntryLine, err := s.Clients.GetLedgerEntryLinesClient().Get(ctx, le.ID)
-			if err != nil {
-				return decimal.Zero, err
-			}
-
-			// now getting ledger_entries for the gotten ledger_entry.id. Following ?
-			specificLedgerEntry, err := s.Clients.GetLedgerEntryClient().Get(ctx, specificEntryLine.LedgerEntry.ID)
+			// Now getting ledger_entries for the gotten ledger_entry.id. Following ?
+			specificLedgerEntry, err := s.Clients.GetLedgerEntryClient().Get(ctx, le.LedgerEntry.ID)
 			if err != nil {
 				return decimal.Zero, err
 			}

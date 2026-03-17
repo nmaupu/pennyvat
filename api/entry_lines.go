@@ -74,10 +74,8 @@ func (l *ledgerEntryLinesClient) ListLedgerEntryLines(ctx context.Context, year,
 func (l *ledgerEntryLinesClient) GetLetteredByID(ctx context.Context, id int64) ([]model.LedgerEntryLine, error) {
 	l.logger.Debug().Int64("id", id).Msg("Calling entry lines lettered api")
 
-	// BUG api: if using the migration header, it does not work with this call
-	// Passing false for the migration header 'X-USE-2026-API-Changes'
 	response := &model.LedgerEntryLinesResponse{}
-	if err := l.get(ctx, fmt.Sprintf("%s/%d/lettered_ledger_entry_lines", ledgerEntryLinesEndpoint, id), response, false); err != nil {
+	if err := l.get(ctx, fmt.Sprintf("%s/%d/lettered_ledger_entry_lines", ledgerEntryLinesEndpoint, id), response); err != nil {
 		return nil, err
 	}
 
@@ -102,7 +100,7 @@ func (l *ledgerEntryLinesClient) GetLetteredByURL(ctx context.Context, url strin
 
 func (l *ledgerEntryLinesClient) Get(ctx context.Context, id int64) (*model.LedgerEntryLine, error) {
 	entry := &model.LedgerEntryLine{}
-	if err := l.get(ctx, fmt.Sprintf("%s/%d", ledgerEntryLinesEndpoint, id), entry, true); err != nil {
+	if err := l.get(ctx, fmt.Sprintf("%s/%d", ledgerEntryLinesEndpoint, id), entry); err != nil {
 		return nil, err
 	}
 

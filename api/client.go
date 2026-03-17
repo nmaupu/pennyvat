@@ -199,7 +199,7 @@ func (c *client) listPage(ctx context.Context, endpoint string, filter []model.F
 	return json.Unmarshal(body, response)
 }
 
-func (c *client) get(ctx context.Context, endpoint string, response any, includeMigrationHeader bool) error {
+func (c *client) get(ctx context.Context, endpoint string, response any) error {
 	c.logger.Trace().
 		Str("endpoint", endpoint).
 		Msg("Getting id")
@@ -208,11 +208,6 @@ func (c *client) get(ctx context.Context, endpoint string, response any, include
 		req, err := c.newRequestWithContext(ctx, http.MethodGet, endpoint, nil, nil, nil)
 		if err != nil {
 			return nil, nil, err
-		}
-
-		// Ensuring req does not contain the buggy header (new pagination) because some IDs are truncated in the response otherwise
-		if !includeMigrationHeader {
-			req.Header.Set("X-Use-2026-API-Changes", "false")
 		}
 
 		resp, err := c.httpClient.Do(req)
