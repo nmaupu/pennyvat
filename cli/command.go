@@ -99,6 +99,10 @@ func runVat(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	fmt.Println("")
+	fmt.Println("----------")
+	fmt.Println("Beware: invoices are taken into account during the month it has been issued (Google...)!")
 	fmt.Println("----------")
 	fmt.Println(ca3)
 
