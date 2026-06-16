@@ -44,7 +44,7 @@ var (
 		Label: "Autres biens et services",
 	}
 	fieldReport = Field{
-		Name:  "22",
+		Name:  "22 (not implemented - check!)",
 		Label: "Report du crédit apparaissant ligne 27 de la précédente déclaration",
 	}
 	fieldVATCollected = Field{
