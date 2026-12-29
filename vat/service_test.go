@@ -6,6 +6,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/nmaupu/pennyvat/api"
 	"github.com/nmaupu/pennyvat/model"
 	"github.com/rs/zerolog"
 	"github.com/shopspring/decimal"
@@ -32,6 +33,18 @@ func (m *mockEntryLinesLister) ListLedgerEntryLines(_ context.Context, _, _ int,
 	return m.items, m.err
 }
 
+func (*mockEntryLinesLister) GetLetteredByID(context.Context, int64) ([]model.LedgerEntryLine, error) {
+	return nil, errors.New("unexpected GetLetteredByID call")
+}
+
+func (*mockEntryLinesLister) GetLetteredByURL(context.Context, string) ([]model.LedgerEntryLine, error) {
+	return nil, errors.New("unexpected GetLetteredByURL call")
+}
+
+func (*mockEntryLinesLister) Get(context.Context, int64) (*model.LedgerEntryLine, error) {
+	return nil, errors.New("unexpected ledger entry line Get call")
+}
+
 type mockEntryGetter struct {
 	entries map[int64]*model.LedgerEntry
 	calls   int
@@ -46,14 +59,19 @@ func (m *mockEntryGetter) Get(_ context.Context, id int64) (*model.LedgerEntry, 
 	return entry, nil
 }
 
-func newTestService(accounts *mockAccountLister, lines *mockEntryLinesLister, entries *mockEntryGetter) *Service {
+type mockClients struct {
+	accounts   api.LedgerAccountsClient
+	entryLines api.LedgerEntryLinesClient
+	entries    api.LedgerEntryClient
+}
+
+func (m mockClients) GetLedgerAccountsClient() api.LedgerAccountsClient     { return m.accounts }
+func (m mockClients) GetLedgerEntryLinesClient() api.LedgerEntryLinesClient { return m.entryLines }
+func (m mockClients) GetLedgerEntryClient() api.LedgerEntryClient           { return m.entries }
+
+func newTestService(accounts *mockAccountLister, lines *mockEntryLinesLister, entries *mockEntryGetter) Service {
 	logger := zerolog.New(io.Discard)
-	return &Service{
-		Accounts:   accounts,
-		EntryLines: lines,
-		Entries:    entries,
-		Logger:     &logger,
-	}
+	return Newservice(mockClients{accounts: accounts, entryLines: lines, entries: entries}, &logger)
 }
 
 func TestComputeAmount(t *testing.T) {
@@ -64,11 +82,11 @@ func TestComputeAmount(t *testing.T) {
 		want    string
 		wantErr bool
 	}{
-		{name: "debit only", debit: "100.50", credit: "0", want: "100.50"},
-		{name: "credit only", debit: "0", credit: "200.75", want: "-200.75"},
-		{name: "both non-zero uses debit", debit: "50.00", credit: "30.00", want: "50.00"},
+		{name: "debit only", debit: "100.50", credit: "0", want: "-100.50"},
+		{name: "credit only", debit: "0", credit: "200.75", want: "200.75"},
+		{name: "both non-zero uses debit", debit: "50.00", credit: "30.00", want: "-50.00"},
 		{name: "both zero", debit: "0", credit: "0", want: "0"},
-		{name: "high precision", debit: "0", credit: "1234.5678", want: "-1234.5678"},
+		{name: "high precision", debit: "0", credit: "1234.5678", want: "1234.5678"},
 		{name: "invalid debit", debit: "abc", credit: "0", wantErr: true},
 		{name: "invalid credit", debit: "0", credit: "xyz", wantErr: true},
 	}
@@ -85,7 +103,7 @@ func TestComputeAmount(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			want, _ := decimal.NewFromString(tt.want)
+			want := decimal.RequireFromString(tt.want)
 			if !got.Equal(want) {
 				t.Errorf("got %s, want %s", got, want)
 			}
@@ -135,7 +153,7 @@ func TestComputeVAT(t *testing.T) {
 		t.Fatalf("expected 2 lines, got %d", len(result))
 	}
 
-	want0, _ := decimal.NewFromString("100.00")
+	want0 := decimal.RequireFromString("-100.00")
 	if !result[0].Amount.Equal(want0) {
 		t.Errorf("line 0: got %s, want %s", result[0].Amount, want0)
 	}
@@ -143,7 +161,7 @@ func TestComputeVAT(t *testing.T) {
 		t.Errorf("line 0: got label %q, want %q", result[0].Label, "Facture client")
 	}
 
-	want1, _ := decimal.NewFromString("-50.25")
+	want1 := decimal.RequireFromString("50.25")
 	if !result[1].Amount.Equal(want1) {
 		t.Errorf("line 1: got %s, want %s", result[1].Amount, want1)
 	}
@@ -191,9 +209,11 @@ func TestLineString(t *testing.T) {
 	line := Line{
 		Amount:        decimal.NewFromFloat(123.4),
 		AccountNumber: "44571",
+		AccountID:     42,
 		Label:         "Test facture",
+		Date:          "2025-03-15",
 	}
-	want := "123.40 (44571) - Test facture"
+	want := "2025-03-15 Test facture - 123.40 (44571) - accountID=42"
 	if got := line.String(); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
