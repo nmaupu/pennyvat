@@ -35,3 +35,5 @@ pennyvat
 bin/*
 config.yaml
 .cursor/
+
+result
